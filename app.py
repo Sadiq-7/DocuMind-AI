@@ -1,7 +1,7 @@
 import os
 import streamlit as st
 from answer import answer
-from search import add_pdf
+from search import add_pdf, list_documents, delete_document
 
 st.title("📄 DocuMind AI")
 
@@ -22,8 +22,15 @@ with st.sidebar:
                 st.success(file.name + " is ready")
             except Exception as error:
                 st.error(f"Could not process {file.name}: {error}")
+
     if st.button("Clear chat"):
         st.session_state.messages = []
+
+    st.subheader("Your documents")
+    for name in list_documents():
+        if st.button("Delete " + name, key=name):
+            delete_document(name)
+            st.rerun()
 
 for message in st.session_state.messages:
     with st.chat_message(message["role"]):

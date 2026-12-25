@@ -18,6 +18,13 @@ def search(question, top_k=3):
     results = collection.query(query_texts=[question], n_results=top_k)
     return list(zip(results["documents"][0], results["metadatas"][0]))
 
+def list_documents():
+    data = collection.get(include=["metadatas"])
+    return sorted({item["source"] for item in data["metadatas"]})
+
+def delete_document(name):
+    collection.delete(where={"source": name})
+
 if __name__ == "__main__":
     add_pdf("sample.pdf")
     question = input("Ask a question: ")

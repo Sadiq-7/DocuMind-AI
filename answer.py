@@ -1,6 +1,6 @@
-from google.genai import types
 from dotenv import load_dotenv
 from google import genai
+from google.genai import types
 from search import add_pdf, search
 
 load_dotenv()
@@ -13,10 +13,11 @@ client = genai.Client(
 
 def answer(question):
     context = ""
-    for text, meta in search(question, top_k=4):
+    for text, meta in search(question, top_k=6):
         context += f"[{meta['source']}, page {meta['page']}]\n{text}\n\n"
 
     prompt = f"""Answer using only the context below.
+Include the important details, such as numbers, method names and steps.
 Cite the file name and page number for your answer.
 If the answer is not in the context, reply exactly:
 I couldn't find this in your documents.
