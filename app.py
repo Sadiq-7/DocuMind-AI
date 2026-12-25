@@ -1,10 +1,7 @@
 """The DocuMind AI web interface."""
-import os
-
 import streamlit as st
 
-from answer import answer
-from search import add_pdf, delete_document, list_documents
+import api_client
 
 st.set_page_config(page_title="DocuMind AI", page_icon="🧠", layout="wide")
 
@@ -33,7 +30,11 @@ st.markdown(
 )
 
 if "messages" not in st.session_state:
-    st.session_state.messages = []
+    try:
+        st.session_state.messages = api_client.get_chat_history()
+    except api_client.ApiError as error:
+        st.session_state.messages = []
+        st.session_state.api_error = str(error)
 
 
 def show_sources(sources):
@@ -52,19 +53,23 @@ with st.sidebar:
     if st.button("⚡ Process PDFs", type="primary", width="stretch"):
         if not files:
             st.warning("Choose at least one PDF first.")
-        os.makedirs("uploads", exist_ok=True)
         for file in files or []:
-            path = os.path.join("uploads", os.path.basename(file.name))
             try:
-                with open(path, "wb") as out:
-                    out.write(file.getbuffer())
                 with st.spinner(f"Reading {file.name}..."):
-                    count = add_pdf(path)
+                    result = api_client.upload_pdf(file.name, file.getvalue())
+                count = result["chunk_count"]
                 st.success(f"{file.name}: {count} chunks ready")
-            except Exception as error:
+            except api_client.ApiError as error:
                 st.error(f"Could not process {file.name}: {error}")
 
-    documents = list_documents()
+    try:
+        document_items = api_client.list_documents()
+        documents = {
+            item["name"]: item["chunk_count"] for item in document_items
+        }
+    except api_client.ApiError as error:
+        documents = {}
+        st.error(str(error))
     st.subheader("Your library")
     if not documents:
         st.caption("No documents yet.")
@@ -73,12 +78,21 @@ with st.sidebar:
         left.markdown(f"📄 {name}")
         left.caption(f"{count} chunks")
         if right.button("🗑️", key=f"delete-{name}", help=f"Remove {name}"):
-            delete_document(name)
+            try:
+                api_client.delete_document(name)
+            except api_client.ApiError as error:
+                st.error(str(error))
+                st.stop()
             st.rerun()
 
     st.divider()
     if st.button("🧹 Clear chat", width="stretch"):
-        st.session_state.messages = []
+        try:
+            api_client.clear_chat_history()
+            st.session_state.messages = []
+        except api_client.ApiError as error:
+            st.error(str(error))
+            st.stop()
         st.rerun()
     if st.session_state.messages:
         transcript = "\n\n".join(
@@ -123,12 +137,9 @@ if question:
     with st.chat_message("assistant"):
         try:
             with st.spinner("Searching your documents..."):
-                reply, sources = answer(question, st.session_state.messages)
-        except Exception as error:
+                response = api_client.ask(question)
+        except api_client.ApiError as error:
             st.error(f"Something went wrong: {error}")
         else:
-            st.session_state.messages.append({"role": "user", "text": question})
-            st.session_state.messages.append(
-                {"role": "assistant", "text": reply, "sources": sources}
-            )
+            st.session_state.messages = api_client.get_chat_history()
             st.rerun()
