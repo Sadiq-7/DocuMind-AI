@@ -40,11 +40,11 @@ def make_standalone(question, history):
     )
 
 
-def answer(question, history=None):
+def answer(question, history=None, document_name=None):
     """Return (answer text, list of passages used as context)."""
     full_question = make_standalone(question, history)
     print("Searching for:", full_question)  # shows in the terminal
-    passages = search(full_question)
+    passages = search(full_question, document_name=document_name)
     if not passages:
         return "Please upload and process a PDF first.", []
 

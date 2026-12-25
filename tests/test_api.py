@@ -30,7 +30,14 @@ def test_upload_pdf(monkeypatch, tmp_path):
     saved = []
     monkeypatch.setattr(backend, "UPLOAD_DIR", tmp_path)
     monkeypatch.setattr(backend, "add_pdf", lambda path: 3)
-    monkeypatch.setattr(backend, "upsert_document", lambda name, count: saved.append((name, count)))
+    monkeypatch.setattr(backend, "get_document_by_hash", lambda file_hash: None)
+    monkeypatch.setattr(
+        backend,
+        "upsert_document",
+        lambda name, count, file_hash: saved.append(
+            (name, count, file_hash)
+        ),
+    )
 
     response = client.post(
         "/documents/upload",
@@ -38,9 +45,36 @@ def test_upload_pdf(monkeypatch, tmp_path):
     )
 
     assert response.status_code == 200
-    assert response.json() == {"name": "guide.pdf", "chunk_count": 3}
+    assert response.json() == {
+        "name": "guide.pdf",
+        "chunk_count": 3,
+        "duplicate": False,
+    }
     assert (tmp_path / "guide.pdf").read_bytes() == b"%PDF-1.4"
-    assert saved == [("guide.pdf", 3)]
+    assert saved[0][:2] == ("guide.pdf", 3)
+    assert len(saved[0][2]) == 64
+
+
+def test_duplicate_upload(monkeypatch, tmp_path):
+    monkeypatch.setattr(backend, "UPLOAD_DIR", tmp_path)
+    monkeypatch.setattr(
+        backend,
+        "get_document_by_hash",
+        lambda file_hash: {"name": "guide.pdf", "chunk_count": 3},
+    )
+
+    response = client.post(
+        "/documents/upload",
+        files={"file": ("copy.pdf", b"%PDF-1.4", "application/pdf")},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "name": "guide.pdf",
+        "chunk_count": 3,
+        "duplicate": True,
+    }
+    assert not (tmp_path / "copy.pdf").exists()
 
 
 def test_delete_document(monkeypatch):
@@ -60,7 +94,7 @@ def test_ask_and_chat_history(monkeypatch):
     monkeypatch.setattr(
         backend,
         "answer",
-        lambda question, history: (
+        lambda question, history, document_name: (
             "The answer.",
             [{"source": "guide.pdf", "page": 2, "text": "Context"}],
         ),
@@ -76,7 +110,10 @@ def test_ask_and_chat_history(monkeypatch):
         backend, "list_chat_history_records", lambda: saved
     )
 
-    ask_response = client.post("/ask", json={"question": "What is it?"})
+    ask_response = client.post(
+        "/ask",
+        json={"question": "What is it?", "document_name": "guide.pdf"},
+    )
     history_response = client.get("/chat/history")
 
     assert ask_response.status_code == 200

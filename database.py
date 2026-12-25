@@ -3,7 +3,16 @@ import os
 from datetime import UTC, datetime
 
 from dotenv import load_dotenv
-from sqlalchemy import JSON, DateTime, Integer, String, create_engine, delete, select
+from sqlalchemy import (
+    JSON,
+    DateTime,
+    Integer,
+    String,
+    create_engine,
+    delete,
+    select,
+    text,
+)
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
 
@@ -29,6 +38,7 @@ class DocumentRecord(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     name: Mapped[str] = mapped_column(String(255), unique=True, nullable=False)
+    file_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     chunk_count: Mapped[int] = mapped_column(Integer, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(UTC)
@@ -49,6 +59,13 @@ class ChatRecord(Base):
 
 def init_db():
     Base.metadata.create_all(engine)
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "ALTER TABLE documents "
+                "ADD COLUMN IF NOT EXISTS file_hash VARCHAR(64)"
+            )
+        )
 
 
 def list_document_records():
@@ -62,18 +79,33 @@ def list_document_records():
         ]
 
 
-def upsert_document(name, chunk_count):
+def upsert_document(name, chunk_count, file_hash):
     with SessionLocal() as session:
         record = session.scalar(
             select(DocumentRecord).where(DocumentRecord.name == name)
         )
         if record:
             record.chunk_count = chunk_count
+            record.file_hash = file_hash
         else:
             session.add(
-                DocumentRecord(name=name, chunk_count=chunk_count)
+                DocumentRecord(
+                    name=name,
+                    chunk_count=chunk_count,
+                    file_hash=file_hash,
+                )
             )
         session.commit()
+
+
+def get_document_by_hash(file_hash):
+    with SessionLocal() as session:
+        record = session.scalar(
+            select(DocumentRecord).where(DocumentRecord.file_hash == file_hash)
+        )
+        if not record:
+            return None
+        return {"name": record.name, "chunk_count": record.chunk_count}
 
 
 def delete_document_record(name):

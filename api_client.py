@@ -49,8 +49,12 @@ def delete_document(name):
     return _request("DELETE", f"/documents/{name}").json()
 
 
-def ask(question):
-    return _request("POST", "/ask", json={"question": question}).json()
+def ask(question, document_name=None):
+    return _request(
+        "POST",
+        "/ask",
+        json={"question": question, "document_name": document_name},
+    ).json()
 
 
 def get_chat_history():
