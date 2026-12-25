@@ -6,10 +6,6 @@ import backend
 client = TestClient(backend.app)
 
 
-def setup_function():
-    backend.chat_history.clear()
-
-
 def test_health():
     response = client.get("/health")
 
@@ -19,7 +15,9 @@ def test_health():
 
 def test_list_documents(monkeypatch):
     monkeypatch.setattr(
-        backend, "list_documents", lambda: {"guide.pdf": 4}
+        backend,
+        "list_document_records",
+        lambda: [{"name": "guide.pdf", "chunk_count": 4}],
     )
 
     response = client.get("/documents")
@@ -29,8 +27,10 @@ def test_list_documents(monkeypatch):
 
 
 def test_upload_pdf(monkeypatch, tmp_path):
+    saved = []
     monkeypatch.setattr(backend, "UPLOAD_DIR", tmp_path)
     monkeypatch.setattr(backend, "add_pdf", lambda path: 3)
+    monkeypatch.setattr(backend, "upsert_document", lambda name, count: saved.append((name, count)))
 
     response = client.post(
         "/documents/upload",
@@ -40,19 +40,23 @@ def test_upload_pdf(monkeypatch, tmp_path):
     assert response.status_code == 200
     assert response.json() == {"name": "guide.pdf", "chunk_count": 3}
     assert (tmp_path / "guide.pdf").read_bytes() == b"%PDF-1.4"
+    assert saved == [("guide.pdf", 3)]
 
 
 def test_delete_document(monkeypatch):
     deleted = []
     monkeypatch.setattr(backend, "delete_document", deleted.append)
+    monkeypatch.setattr(backend, "delete_document_record", deleted.append)
 
     response = client.delete("/documents/guide.pdf")
 
     assert response.status_code == 200
-    assert deleted == ["guide.pdf"]
+    assert deleted == ["guide.pdf", "guide.pdf"]
 
 
 def test_ask_and_chat_history(monkeypatch):
+    saved = []
+    monkeypatch.setattr(backend, "list_chat_history_records", lambda: [])
     monkeypatch.setattr(
         backend,
         "answer",
@@ -60,6 +64,16 @@ def test_ask_and_chat_history(monkeypatch):
             "The answer.",
             [{"source": "guide.pdf", "page": 2, "text": "Context"}],
         ),
+    )
+    monkeypatch.setattr(
+        backend,
+        "save_chat_message",
+        lambda role, text, sources: saved.append(
+            {"role": role, "text": text, "sources": sources}
+        ),
+    )
+    monkeypatch.setattr(
+        backend, "list_chat_history_records", lambda: saved
     )
 
     ask_response = client.post("/ask", json={"question": "What is it?"})
@@ -71,10 +85,12 @@ def test_ask_and_chat_history(monkeypatch):
     assert history_response.json()[1]["role"] == "assistant"
 
 
-def test_clear_chat_history():
-    backend.chat_history.append(
-        backend.ChatMessage(role="user", text="Hello")
+def test_clear_chat_history(monkeypatch):
+    cleared = []
+    monkeypatch.setattr(
+        backend, "clear_chat_history_records", lambda: cleared.append(True)
     )
+    monkeypatch.setattr(backend, "list_chat_history_records", lambda: [])
 
     response = client.delete("/chat/history")
 
