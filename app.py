@@ -58,7 +58,13 @@ with st.sidebar:
                 with st.spinner(f"Reading {file.name}..."):
                     result = api_client.upload_pdf(file.name, file.getvalue())
                 count = result["chunk_count"]
-                st.success(f"{file.name}: {count} chunks ready")
+                if result["duplicate"]:
+                    st.info(
+                        f"{file.name} is already stored as {result['name']} "
+                        f"({count} chunks)."
+                    )
+                else:
+                    st.success(f"{file.name}: {count} chunks ready")
             except api_client.ApiError as error:
                 st.error(f"Could not process {file.name}: {error}")
 
@@ -70,6 +76,14 @@ with st.sidebar:
     except api_client.ApiError as error:
         documents = {}
         st.error(str(error))
+
+    document_options = ["All documents", *documents.keys()]
+    selected_document = st.selectbox(
+        "Search in",
+        document_options,
+        help="Choose a document or search across the full library.",
+    )
+
     st.subheader("Your library")
     if not documents:
         st.caption("No documents yet.")
@@ -137,7 +151,14 @@ if question:
     with st.chat_message("assistant"):
         try:
             with st.spinner("Searching your documents..."):
-                response = api_client.ask(question)
+                response = api_client.ask(
+                    question,
+                    document_name=(
+                        None
+                        if selected_document == "All documents"
+                        else selected_document
+                    ),
+                )
         except api_client.ApiError as error:
             st.error(f"Something went wrong: {error}")
         else:
