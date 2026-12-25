@@ -1,6 +1,6 @@
 .env
 .venv/
 chroma_db/
-sample.pdf
+*.pdf
 __pycache__/
 uploads/
